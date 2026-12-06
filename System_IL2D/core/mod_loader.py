@@ -61,7 +61,7 @@ def register_hook(ctx, hook_name, fn):
     ctx.setdefault("mod_hooks", {}).setdefault(hook_name, []).append(fn)
 
 
-def invoke_hooks(ctx, hook_name, *args, stop_on_true=False, **kwargs):
+def invoke_hooks(ctx, hook_name, *args, stop_on_true=False, raise_on_error=False, **kwargs):
     res = False
     for fn in ctx.get("mod_hooks", {}).get(hook_name, []):
         try:
@@ -77,4 +77,6 @@ def invoke_hooks(ctx, hook_name, *args, stop_on_true=False, **kwargs):
                     "traceback": traceback.format_exc(),
                 }
             )
+            if raise_on_error:
+                raise
     return res

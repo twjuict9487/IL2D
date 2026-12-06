@@ -2,10 +2,10 @@ import json
 import os
 import time
 
-from core.functions.support.utils import SAVE_DIR
+from core.functions.support.utils import SAVE_DIR, load_json
 
 from .constants import MOD_KEY
-from .business import normalize
+from .business import close_business, normalize
 
 
 # 回傳 farmer_mod 資料夾絕對路徑。
@@ -65,47 +65,25 @@ def farm_runtime(ctx):
     return state
 
 
-# 從檔案載入當前槽位的 mod 資料到 runtime。
-def load_state(game, ctx):
-    state = farm_runtime(ctx)
-    path = save_path(game)
-    if not os.path.isfile(path):
-        return
+def load_state(game, ctx, payload):
+    cfg = farm_runtime(ctx)["cfg"]
+    data = default_state(cfg)
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            state["data"].update(data)
-            normalize(state["data"], state["cfg"])
-            for entry in state["data"]["planted"].values():
-                if "elapsed" not in entry and "planted_at" in entry:
-                    entry["elapsed"] = max(0.0, time.time() - float(entry["planted_at"]))
-            # A saved business session is cancelled on load; consumed ingredients stay consumed.
-            from .business import close_business
-            if state["data"]["restaurant"]["business_active"]:
-                close_business(state["data"], state["cfg"])
-    except Exception:
+        saved = payload[MOD_KEY] if MOD_KEY in payload else load_json(save_path(game))
+        if not isinstance(saved, dict):
+            raise ValueError("invalid farm save structure")
+        data.update(saved)
+        normalize(data, cfg)
+        for entry in data["planted"].values():
+            if "elapsed" not in entry and "planted_at" in entry:
+                entry["elapsed"] = max(0.0, time.time() - float(entry["planted_at"]))
+        if data["restaurant"]["business_active"]:
+            close_business(data, cfg)
+    except FileNotFoundError:
         pass
-
-
-# 將 runtime 的 mod 資料寫入當前槽位檔案。
-def save_state(game, ctx):
-    os.makedirs(SAVE_DIR, exist_ok=True)
-    state = farm_runtime(ctx)
-    path = save_path(game)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(state["data"], f, ensure_ascii=False, indent=2)
-
-
-# 把 farmer mod 存檔掛到遊戲主存檔流程（ESC 存檔時才落盤）。
-def attach_save_hook(game, ctx):
-    if hasattr(game, "_farm_mod_original_save_game"):
-        return
-    game._farm_mod_original_save_game = game.save_game
-
-    def _wrapped_save_game():
-        game._farm_mod_original_save_game()
-        if getattr(game, "last_saved", False):
-            save_state(game, ctx)
-
-    game.save_game = _wrapped_save_game
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        print(f"[farm save] slot {slot_key(game)} could not be read: {exc}")
+        game.push_message("農場存檔無法讀取，已載入農場初始進度")
+        data = default_state(cfg)
+    ctx[MOD_KEY] = {"cfg": cfg, "data": data}
+    farm_runtime(ctx)

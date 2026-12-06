@@ -3,7 +3,7 @@ from .ui_actions import (handle_key as handle_shop_key, farm_key as handle_farm_
                          handle_kitchen_key, handle_result_key)
 from .npc import ensure_shu
 from .rendering import render as render_ui
-from .state import default_state, farm_runtime, load_state, slot_key
+from .state import farm_runtime
 from .business import update_farm, update_restaurant
 
 
@@ -56,12 +56,6 @@ def on_update(ctx, _dt):
         pass
 
     state = farm_runtime(ctx)
-    loaded_slot = state.get("loaded_slot")
-    slot = slot_key(game)
-    if loaded_slot != slot:
-        state["data"] = default_state(state["cfg"])
-        load_state(game, ctx)
-        state["loaded_slot"] = slot
     if getattr(game.map, "name", "") == "farm_01.json":
         game.map.grid[21][8] = "03" if state["data"]["restaurant"]["business_active"] else "02"
     if ctx.get("state") == "game":

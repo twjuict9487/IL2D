@@ -1,5 +1,6 @@
 ﻿import json
 import os
+import uuid
 from .asset_resolver import (
     ensure_primed_from_file,
     resolve,
@@ -95,6 +96,23 @@ MOBS_FILE = _resolve_json_prefer("mobs")
 def load_json(path):
     with open(path, "r", encoding="utf-8-sig") as f:
         return json.load(f)
+
+
+def atomic_write_json(path, data):
+    path = os.path.abspath(path)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    temporary = os.path.join(directory, f".save-{uuid.uuid4().hex}.tmp")
+    stream = open(temporary, "x", encoding="utf-8")
+    try:
+        with stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def _iter_mod_map_dirs():

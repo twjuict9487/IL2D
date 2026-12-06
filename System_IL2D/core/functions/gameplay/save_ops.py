@@ -1,8 +1,11 @@
+import math
 import os
+import time
 
+from core.mod_loader import invoke_hooks
 from ..world.map import npc_data
 from ..support.i18n import tr
-from ..support.utils import SAVE_DIR, load_json
+from ..support.utils import SAVE_DIR, atomic_write_json, load_json, resolve_map_file
 from . import missions as game_missions
 from .story import normalize_story_state
 
@@ -88,19 +91,21 @@ def save_game(game):
         "chase_checkpoint": chase_payload,
     }
     try:
-        with open(save_path, "w", encoding="utf-8") as f:
-            import json
-
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+        ctx = getattr(game, "runtime_context", None)
+        if ctx is not None:
+            invoke_hooks(ctx, "on_save_payload", payload, raise_on_error=True)
+        atomic_write_json(save_path, payload)
     except Exception as exc:
         print(f"[save] slot {slot} failed: {exc}")
         game.last_saved = False
+        game.save_feedback = None
         if chase_controller:
             chase_controller.on_save_result(game, slot, False)
         game.push_message(tr(game.lang, "msg.save_failed", reason=str(exc)))
         return False
     game.last_saved = True
     game.last_save_slot = slot
+    game.save_feedback = (slot, time.monotonic() + 1.2)
     game.push_message(tr(game.lang, "msg.saved_slot", slot=slot))
     game.tutorial_notify("game_saved", slot=slot)
     if chase_controller:
@@ -108,11 +113,45 @@ def save_game(game):
     return True
 
 
+def read_save(path):
+    data = load_json(path)
+    if not isinstance(data, dict) or not isinstance(data.get("player", {}), dict):
+        raise ValueError("invalid save structure")
+    map_name = data.get("map", "map_1.json")
+    if not isinstance(map_name, str) or (
+        map_name != "rogue" and not os.path.isfile(resolve_map_file(map_name))
+    ):
+        raise ValueError("save map is unavailable")
+    player = data.get("player", {})
+    for field in ("x", "y", "hp", "mp", "max_hp", "max_mp", "attack", "defence"):
+        value = player.get(field, 0)
+        if type(value) not in (int, float) or (
+            isinstance(value, float) and not math.isfinite(value)
+        ):
+            raise ValueError(f"invalid player field: {field}")
+    for field in (
+        "objective_selected", "mission_complete_count", "level", "exp",
+        "skill_points", "level_stat_pending",
+    ):
+        if field in data:
+            try:
+                int(data[field])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"invalid save field: {field}") from exc
+    if type(data.get("money", 0)) is not int:
+        raise ValueError("invalid save field: money")
+    return data
+
+
 def load_save(game, slot):
     save_path = os.path.join(SAVE_DIR, f"slot_{slot}.json")
-    if not os.path.isfile(save_path):
+    try:
+        data = read_save(save_path)
+    except FileNotFoundError:
         return False
-    data = load_json(save_path)
+    except (OSError, ValueError) as exc:
+        print(f"[save] slot {slot} could not be read: {exc}")
+        return False
     game._loading_save = True
     map_name = data.get("map", "map_1.json")
     game.load_map(map_name)
@@ -143,9 +182,11 @@ def load_save(game, slot):
             and "rogue level skipper" not in saved_inv
         ):
             saved_inv["rogue level skipper"] = saved_inv.get("rouge level skipper", 0)
-        for name, count in saved_inv.items():
-            if isinstance(count, int):
-                game.inventory[game.canonical_item_name(name)] = count
+        game.inventory = {
+            game.canonical_item_name(name): count
+            for name, count in saved_inv.items()
+            if isinstance(count, int)
+        }
     eq = data.get("equipment", game.equipment)
     if isinstance(eq, dict):
         eq = {k: game.canonical_item_name(v) if v else None for k, v in eq.items()}
@@ -307,7 +348,7 @@ def load_save(game, slot):
     )
     game.story_title_card = game.story_state.get("title_card")
     if isinstance(game.story_title_card, dict):
-        game.story_title_card["started_at"] = __import__("time").time()
+        game.story_title_card["started_at"] = time.time()
         game.story_state["title_card"] = game.story_title_card
     story_manager = getattr(game, "story_manager", None)
     if story_manager:
@@ -336,12 +377,23 @@ def load_save(game, slot):
         game.ui_mode = "level_stat_choice"
     game.last_saved = True
     game.last_save_slot = slot
+    game.save_feedback = None
     game._loading_save = False
+    ctx = getattr(game, "runtime_context", None)
+    if ctx is not None:
+        invoke_hooks(ctx, "on_load_payload", data)
     return True
 
 
 def load_latest_save(game):
-    for slot in range(3, 0, -1):
+    candidates = []
+    for slot in range(1, 4):
+        path = os.path.join(SAVE_DIR, f"slot_{slot}.json")
+        try:
+            candidates.append((os.stat(path).st_mtime_ns, slot))
+        except OSError:
+            continue
+    for _, slot in sorted(candidates, reverse=True):
         if game.load_save(slot):
             return True
     return False

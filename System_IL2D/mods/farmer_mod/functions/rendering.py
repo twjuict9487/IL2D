@@ -11,6 +11,7 @@ from .ui_actions import kitchen_rows
 from .state import farm_runtime
 
 _IMG_CACHE = {}
+_PLOT_OVERLAYS = {}
 
 
 def _load_img(name, size):
@@ -86,8 +87,11 @@ def draw_farm_land_overlay(screen, game, state):
             icon_name = "Amber_Rice_nobg.png" if crop == "rice" else "wheat_nobg.png"
             icon = _load_img(icon_name, (int(TILE_SIZE * 0.62), int(TILE_SIZE * 0.62)))
 
-        overlay = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
-        overlay.fill(fill)
+        overlay = _PLOT_OVERLAYS.get(fill)
+        if overlay is None:
+            overlay = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
+            overlay.fill(fill)
+            _PLOT_OVERLAYS[fill] = overlay
         screen.blit(overlay, (rect.x, rect.y))
         if icon is not None:
             ix = rect.x + (TILE_SIZE - icon.get_width()) // 2

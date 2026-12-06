@@ -1,6 +1,7 @@
 import pygame
 
 from core.functions.audio.audio_manager import AudioManager
+from core.mod_loader import invoke_hooks
 from ..gameplay.game import Game
 
 
@@ -40,6 +41,7 @@ def handle_name_input_key(
         game.audio.play_sfx("confirm")
 
         ctx["game"] = game
+        invoke_hooks(ctx, "on_new_game")
         pygame.key.stop_text_input()
 
         if callable(start_lore_intro_fn):

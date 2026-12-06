@@ -789,8 +789,7 @@ def draw_continue_menu(screen, slots, selected, lang="zh"):
         return
     start_y = 140
     for i, slot in enumerate(slots):
-        exists = slot.get("exists", False)
-        status = tr(lang, "continue.exists") if exists else tr(lang, "continue.empty")
+        status = tr(lang, f"continue.{slot['status']}")
         label = f"{tr(lang,'continue.slot',slot=slot.get('slot',i+1))} - {status}"
         color = (255, 255, 0) if i == selected else (220, 220, 220)
         surf = font2.render(label, True, color)
@@ -2292,14 +2291,19 @@ def draw_menu_detail(screen, panel, game):
             _r(screen, font, line, color, (255, 255, 255), (panel.x + 24, y))
             y += font.get_height() + 8
     elif game.ui_mode == "save":
-        slots = 3
-        for i in range(slots):
-            color = (255, 255, 0) if i == game.save_selected else (230, 230, 230)
-            line = f"slot {i+1}"
+        feedback = getattr(game, "save_feedback", None)
+        saved_slot = feedback[0] if feedback and time.monotonic() < feedback[1] else None
+        for i in range(3):
+            selected = i == game.save_selected
+            color = (255, 255, 0) if selected else (230, 230, 230)
+            line = tr(game.lang, "continue.slot", slot=i + 1)
             rect = pygame.Rect(
                 panel.x + 16, y - 2, panel.width - 32, font.get_height() + 4
             )
-            _s(screen, rect, selected=i == game.save_selected)
+            _s(screen, rect, selected=selected)
+            if i + 1 == saved_slot:
+                pygame.draw.rect(screen, (113, 213, 160), rect, 2, border_radius=5)
+                line += f"  ·  {tr(game.lang, 'continue.exists')}"
             _r(screen, font, line, color, (255, 255, 255), (panel.x + 24, y))
             y += font.get_height() + 10
         hint = font.render(tr(game.lang, "hint.save"), True, (200, 200, 200))

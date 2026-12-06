@@ -103,15 +103,14 @@ class FarmerBusinessTests(unittest.TestCase):
         self.assertEqual(self.data["restaurant"]["remaining"], 0)
         self.assertEqual(result["balance"], self.data["si_currency"])
         self.assertTrue(all(t["state"] == "EMPTY" for t in self.data["restaurant"]["tables"]))
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
             original = state.SAVE_DIR
             state.SAVE_DIR = directory
             try:
                 game = type("GameStub", (), {"last_save_slot": 2})()
-                ctx = {"farmer_mod": {"cfg": self.cfg, "data": self.data}}
-                state.save_state(game, ctx)
+                Path(state.save_path(game)).write_text(json.dumps(self.data), encoding="utf-8")
                 loaded = {"farmer_mod": {"cfg": self.cfg, "data": state.default_state(self.cfg)}}
-                state.load_state(game, loaded)
+                state.load_state(game, loaded, {})
                 self.assertEqual(loaded["farmer_mod"]["data"]["si_currency"], self.data["si_currency"])
                 self.assertEqual(loaded["farmer_mod"]["data"]["restaurant"]["result"], result)
             finally:
@@ -125,19 +124,13 @@ class FarmerBusinessTests(unittest.TestCase):
         self.assertTrue(ui_actions.handle_key(ctx, pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN)))
         self.assertEqual(self.data["seeds"]["rice"], 1)
         business.start_business(self.data, self.cfg)
-        with tempfile.TemporaryDirectory() as directory:
-            original = state.SAVE_DIR
-            state.SAVE_DIR = directory
-            try:
-                state.save_state(game, ctx)
-                loaded = {"farmer_mod": {"cfg": self.cfg, "data": state.default_state(self.cfg)}}
-                state.load_state(game, loaded)
-                recovered = loaded["farmer_mod"]["data"]
-                self.assertFalse(recovered["restaurant"]["business_active"])
-                self.assertEqual(recovered["seeds"]["rice"], 1)
-                self.assertEqual(recovered["si_currency"], self.data["si_currency"])
-            finally:
-                state.SAVE_DIR = original
+        payload = json.loads(json.dumps({"farmer_mod": self.data}))
+        loaded = {"farmer_mod": {"cfg": self.cfg, "data": state.default_state(self.cfg)}}
+        state.load_state(game, loaded, payload)
+        recovered = loaded["farmer_mod"]["data"]
+        self.assertFalse(recovered["restaurant"]["business_active"])
+        self.assertEqual(recovered["seeds"]["rice"], 1)
+        self.assertEqual(recovered["si_currency"], self.data["si_currency"])
 
     def test_two_farm_maps_and_field_production(self):
         hub = GameMap(resolve_map_file("farm_01.json"))
